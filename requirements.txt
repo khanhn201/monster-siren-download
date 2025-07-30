@@ -5,3 +5,4 @@ pydub
 pathvalidate
 pylrc
 Pillow
+pycloudmusic
