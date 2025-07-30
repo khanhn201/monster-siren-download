@@ -4,6 +4,7 @@ from tqdm import tqdm
 import pylrc
 import json
 import asyncio
+from datetime import datetime, timezone, timedelta
 
 from PIL import Image
 from multiprocessing import Pool, Manager
@@ -26,6 +27,7 @@ def make_valid(filename):
     f = f.replace("?", "_")
     f = f.replace("*", "_")
     f = f.replace(" ", "_")
+    f = f.replace(".", "")
     return f
 
 
@@ -68,6 +70,7 @@ def fill_metadata(
     album,
     title,
     artist,
+    date,
     tracknumber,
     albumcover,
     songlyricpath,
@@ -82,6 +85,8 @@ def fill_metadata(
     file["albumartist"] = "塞壬唱片-MSR"
     file["artist"] = "; ".join(artist)
     file["tracknumber"] = str(tracknumber + 1)
+    if date is not None:
+        file["date"] = date
     file.save()
 
     if filetype == ".mp3":
@@ -166,6 +171,7 @@ def download_album(args):
 
     album_cid = args["cid"]
     album_name = args["name"]
+    album_date = args["date"]
     album_coverUrl = args["coverUrl"]
     album_url = (
         "https://monster-siren.hypergryph.com/api/album/" + album_cid + "/detail"
@@ -249,6 +255,7 @@ def download_album(args):
             album=album_name,
             title=song_name,
             artist=song_artists,
+            date=album_date,
             tracknumber=song_track_number,
             albumcover=directory + make_valid(album_name) + "/cover.png",
             songlyricpath=songlyricpath,
@@ -263,6 +270,17 @@ def download_album(args):
 def initialize_metadata(shared_metadata_map):
     global _global_metadata_map
     _global_metadata_map = shared_metadata_map
+
+
+def convert_timestamp_to_gmt8(timestamp):
+    if timestamp > 0:
+        timestamp_sec = timestamp / 1000
+        dt_utc = datetime.fromtimestamp(timestamp_sec, tz=timezone.utc)
+        gmt8_timezone = timezone(timedelta(hours=8))
+        dt_gmt8 = dt_utc.astimezone(gmt8_timezone)
+        return dt_gmt8.strftime("%Y-%m-%d")
+
+    return None
 
 
 async def main():
@@ -280,24 +298,59 @@ async def main():
     except:
         pass
 
+    metadata_set = await metadata_fetch_task
+    metadata_map = {}
+    album_date_map = {}
+    for metadata in metadata_set:
+        if (
+            hasattr(metadata, "name")
+            and isinstance(metadata.name, list)
+            and len(metadata.name) > 0
+            and hasattr(metadata, "artist")
+            and isinstance(metadata.artist, list)
+            and len(metadata.artist) > 0
+        ):
+            metadata_map[metadata.name[0]] = [
+                artist_info["name"] for artist_info in metadata.artist
+            ]
+        if hasattr(metadata, "album_data") and isinstance(metadata.album_data, dict):
+            if metadata.album_data["name"] not in album_date_map:
+                album_date_map[metadata.album_data["name"]] = 0
+            if hasattr(metadata, "publish_time") and isinstance(
+                metadata.publish_time, int
+            ):
+                album_date_map[metadata.album_data["name"]] = max(
+                    album_date_map[metadata.album_data["name"]], metadata.publish_time
+                )
+
     # Get all albums
     albums = session.get(
         "https://monster-siren.hypergryph.com/api/albums",
         headers={"Accept": "application/json"},
     ).json()["data"]
     for album in albums:
+        album["name"] = album["name"].strip()
+        if album["name"] == "A Toda Vela":
+            album["name"] = "出苍白海OST"
+        elif album["name"] == "冬隐归路OST":
+            album["name"] = "明日方舟：冬隐归路OST"
+        elif album["name"] == "冉冉升起，直播新星":
+            album["name"] = "最后的全能系美少女！主播U的每日泰拉分享 (真没跑路)"
+        elif album["name"] == "8-bit弹雨与断罪之拳":
+            album["name"] = "狂弹要塞！罗德大兵集结"
+        elif album["name"] == "2022明日方舟音律联觉-灯下定影原声EP":
+            album["name"] = "音律联觉-灯下定影原声EP"
+        elif album["name"] == "Operation Pine Soot":
+            album["name"] = "危机合约松烟行动OST"
+        elif album["name"] == "危机合约黄铁·利刃·燃灰OST":
+            album["name"] = "危机合约 黄铁·利刃·燃灰OST"
+        elif album["name"] == "Operation Barrenland":
+            album["name"] = "Operation Barrenland (W&W Soundtrack Mix)"
         album["directory"] = directory
         album["session"] = session
         album["queue"] = queue
         album["mutex"] = mutex
-
-    metadata_set = await metadata_fetch_task
-
-    metadata_map = {}
-    for metadata in metadata_set:
-        metadata_map[metadata.name[0]] = [
-            artist_info["name"] for artist_info in metadata.artist
-        ]
+        album["date"] = convert_timestamp_to_gmt8(album_date_map[album["name"]])
 
     with Pool(
         maxtasksperchild=1, initializer=initialize_metadata, initargs=(metadata_map,)
