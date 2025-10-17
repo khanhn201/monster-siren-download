@@ -346,6 +346,8 @@ async def main():
             album["name"] = "危机合约 黄铁·利刃·燃灰OST"
         elif album["name"] == "Operation Barrenland":
             album["name"] = "Operation Barrenland (W&W Soundtrack Mix)"
+        elif album["name"] == "焰烬曙明OST":
+            album["name"] = "明日方舟：焰烬曙明OST"
         album["directory"] = directory
         album["session"] = session
         album["queue"] = queue
