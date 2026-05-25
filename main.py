@@ -12,6 +12,10 @@ from mutagen.flac import Picture, FLAC
 from pydub import AudioSegment
 
 
+# Keep parallel requests low enough to avoid triggering server throttling.
+MAX_CONCURRENT_ALBUM_DOWNLOADS = 4
+
+
 def make_valid(filename):
     # Make a filename valid in different OSs
     f = filename.replace(':', '_')
@@ -230,7 +234,7 @@ def main():
         album['mutex'] = mutex
 
 
-    with Pool(maxtasksperchild=1) as pool:
+    with Pool(MAX_CONCURRENT_ALBUM_DOWNLOADS, maxtasksperchild=1) as pool:
         pool.apply_async(update_downloaded_albums, (queue, directory, mutex))
         pool.map(download_album, albums)
         queue.put(None)
