@@ -2,6 +2,7 @@ requests
 tqdm
 mutagen
 pydub
+audioop-lts; python_version >= "3.13"
 pathvalidate
 pylrc
 Pillow
